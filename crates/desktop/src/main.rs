@@ -2,6 +2,7 @@
 mod capture;
 mod design;
 mod investigate;
+mod metadata;
 mod processes;
 mod runtime;
 mod shell;
@@ -57,11 +58,14 @@ struct App {
     capturing: Option<i64>,
     mark: Option<i64>,
     filter: String,
+    archive_range: i64,
+    pan: i64,
     logo: TextureHandle,
     inspector_from: Option<Rect>,
     audit: capture::Session,
     settings_search: String,
     tools: tools::Tools,
+    metadata: metadata::Metadata,
 }
 fn icon_data() -> IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/velltick.png"))
@@ -113,11 +117,14 @@ impl App {
             capturing: None,
             mark: None,
             filter: String::new(),
+            archive_range: 3600,
+            pan: 0,
             logo,
             inspector_from: None,
             audit,
             settings_search: String::new(),
             tools: Default::default(),
+            metadata: Default::default(),
         }
     }
     fn notify(&mut self, ctx: &Context, text: impl ToString) {
@@ -129,6 +136,7 @@ impl App {
     }
     fn go(&mut self, n: usize) {
         self.prefs.page = n;
+        self.pan = 0;
         self.selected = None;
         self.filter.clear();
         self.order.clear()
@@ -305,6 +313,11 @@ fn main() -> eframe::Result {
             .with_min_inner_size([760., 510.])
             .with_icon(icon_data()),
         persist_window: !audit,
+        persistence_path: Some(destination().join(if audit {
+            "harness.ron"
+        } else {
+            "window.ron"
+        })),
         ..Default::default()
     };
     eframe::run_native(

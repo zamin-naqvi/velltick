@@ -28,6 +28,9 @@ pub struct Prefs {
     pub name_width: f32,
     pub tray: bool,
     pub persist: bool,
+    pub archive: bool,
+    pub budget_name: String,
+    pub budget_mib: u64,
     pub preset: usize,
 }
 impl Default for Prefs {
@@ -53,6 +56,9 @@ impl Default for Prefs {
             name_width: 230.,
             tray: false,
             persist: false,
+            archive: false,
+            budget_name: String::new(),
+            budget_mib: 2048,
             preset: 0,
         }
     }
@@ -77,6 +83,8 @@ impl Prefs {
             && (120.0..=500.0).contains(&self.name_width)
             && self.mini.iter().any(|x| *x)
             && self.favorites.len() < 1000
+            && self.budget_name.len() <= 512
+            && (1..=1048576).contains(&self.budget_mib)
             && self.favorites.iter().all(|n| n.len() <= 512)
             && (1..=120).contains(&self.seconds)
             && (20.0..=100.).contains(&self.threshold)
@@ -88,6 +96,7 @@ impl Prefs {
 #[derive(Default)]
 pub struct Shared {
     pub rec: Recorder,
+    pub minutes: std::collections::VecDeque<archive::Point>,
     pub prefs: Prefs,
     pub message: String,
     pub command: Option<usize>,
@@ -132,6 +141,9 @@ impl Worker {
             let mut source = Sampler::start();
             let mut high = None;
             let mut cooldown = 0;
+            let mut budget_cooldown = 0;
+            let mut loaded = false;
+            let demo = std::env::args().any(|a| a == "--demo");
             loop {
                 let start = std::time::Instant::now();
                 if quit.load(Ordering::Relaxed) {
@@ -139,7 +151,7 @@ impl Worker {
                 }
                 let mut data = source.sample();
                 // Demonstration captures keep live timings but conceal other software identities.
-                if std::env::args().any(|a| a == "--demo") {
+                if demo {
                     for p in &mut data.rows {
                         if p.id.0 != std::process::id() {
                             p.name = format!("Process {}", p.id.0).into();
@@ -151,6 +163,47 @@ impl Worker {
                 let (interval, persist) = {
                     let mut shared = state.lock().unwrap();
                     let prefs = shared.prefs.clone();
+                    if prefs.archive {
+                        if !loaded {
+                            shared.minutes =
+                                archive::Point::load(sample.at).unwrap_or_default().into();
+                            loaded = true;
+                        }
+                        if shared
+                            .minutes
+                            .back()
+                            .is_none_or(|p| p.at / 60000 != sample.at / 60000)
+                        {
+                            let point = archive::Point::from_sample(&sample);
+                            if let Err(e) = point.write() {
+                                shared.message = e.to_string()
+                            }
+                            shared.minutes.push_back(point);
+                            while shared.minutes.len() > 10080 {
+                                shared.minutes.pop_front();
+                            }
+                        }
+                    }
+                    if sample.at > budget_cooldown && !prefs.budget_name.trim().is_empty() {
+                        let used = sample
+                            .rows
+                            .iter()
+                            .filter(|p| p.name.eq_ignore_ascii_case(prefs.budget_name.trim()))
+                            .map(|p| p.ram)
+                            .sum::<u64>();
+                        if used > prefs.budget_mib.saturating_mul(1048576) {
+                            budget_cooldown = sample.at + 60000;
+                            shared.message = format!(
+                                "{} uses {} · over {} MiB budget",
+                                prefs.budget_name,
+                                bytes(used),
+                                prefs.budget_mib
+                            );
+                            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+                                egui::UserAttentionType::Informational,
+                            ));
+                        }
+                    }
                     let done = shared
                         .rec
                         .push(sample.clone(), prefs.retention, prefs.receipts);

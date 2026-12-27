@@ -153,6 +153,11 @@ pub fn spark(ui: &Ui, r: Rect, data: &[(i64, Option<f32>)], max: f32, color: Col
         return;
     };
     let span = (b.0 - a.0).max(1) as f32;
+    let gap = if data.len() > 1 && data[1].0 - a.0 > 30000 {
+        95000
+    } else {
+        6500
+    };
     let mut prev = None;
     for &(t, v) in data {
         let Some(v) = v else {
@@ -164,7 +169,7 @@ pub fn spark(ui: &Ui, r: Rect, data: &[(i64, Option<f32>)], max: f32, color: Col
             r.bottom() - r.height() * (v / max.max(0.001)).clamp(0., 1.),
         );
         if let Some((old, stamp)) = prev
-            && t - stamp <= 6500
+            && t - stamp <= gap
         {
             let fill = color.gamma_multiply(if ui.visuals().dark_mode { 0.10 } else { 0.07 });
             ui.painter().add(Shape::convex_polygon(
@@ -233,7 +238,7 @@ pub fn chart(
             } else {
                 Align2::CENTER_TOP
             },
-            time(a.0 + span * i / ticks),
+            axis(a.0 + span * i / ticks, span),
             font.clone(),
             dim(ui),
         );
@@ -262,7 +267,7 @@ pub fn chart(
         paint.text(
             pos + vec2(7., 12.),
             Align2::LEFT_CENTER,
-            format!("{}    {}", time(t), value(metric, v)),
+            format!("{}    {}", axis(t, span), value(metric, v)),
             font,
             fg(ui),
         );
@@ -271,4 +276,16 @@ pub fn chart(
         }
     }
     None
+}
+
+fn axis(t: i64, span: i64) -> String {
+    use chrono::TimeZone;
+    if span < 86_400_000 {
+        return time(t);
+    }
+    chrono::Local
+        .timestamp_millis_opt(t)
+        .single()
+        .map(|x| x.format("%a %H:%M").to_string())
+        .unwrap_or_default()
 }

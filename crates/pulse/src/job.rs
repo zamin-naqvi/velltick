@@ -135,3 +135,12 @@ pub fn run(cmd: &[String]) -> Result<Report> {
         exit,
     })
 }
+
+#[test]
+fn accounts_for_short_lived_child() {
+    let cmd = ["cmd.exe", "/d", "/c", "hostname.exe"].map(String::from);
+    let r = run(&cmd).unwrap();
+    assert_eq!(r.exit, 0);
+    assert!(r.processes >= 2);
+    assert!(r.peak_commit > 0);
+}

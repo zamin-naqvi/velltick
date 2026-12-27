@@ -98,8 +98,11 @@ fn list_entries() -> Vec<(String, String)> {
     entries
 }
 fn move_entry(name: &str, disable: bool) -> std::io::Result<()> {
-    let src = startup_dir(!disable).join(name);
-    let dest = startup_dir(disable).join(name);
+    relocate(name, startup_dir(!disable), startup_dir(disable))
+}
+fn relocate(name: &str, from: PathBuf, to: PathBuf) -> std::io::Result<()> {
+    let src = from.join(name);
+    let dest = to.join(name);
     if src.file_name().and_then(|f| f.to_str()) != Some(name)
         || !name.to_lowercase().ends_with(".lnk")
         || [
@@ -115,7 +118,7 @@ fn move_entry(name: &str, disable: bool) -> std::io::Result<()> {
     {
         return Err(std::io::Error::other("Protected or invalid entry"));
     }
-    std::fs::create_dir_all(startup_dir(disable))?;
+    std::fs::create_dir_all(&to)?;
     // SAFETY: MoveFileW never replaces an existing destination. Both paths are fixed folder children.
     let ok = unsafe {
         windows_sys::Win32::Storage::FileSystem::MoveFileW(
@@ -131,7 +134,13 @@ fn move_entry(name: &str, disable: bool) -> std::io::Result<()> {
 impl App {
     pub fn utilities(&mut self, ui: &mut Ui, s: &Sample) {
         let page = self.prefs.page;
-        ScrollArea::vertical().id_salt(("tools",page)).show(ui,|ui|{match page{
+        if matches!(page, 11 | 13) && self.paused.is_some() {
+            ui.label(
+                hint("This inventory shows the current system, even when the timeline is paused.")
+                    .color(WARN),
+            );
+        }
+        ScrollArea::vertical().id_salt(("tools",page)).show(ui,|ui| match page{
 8..=10=>{let m=match page{8=>4,9=>3,_=>6};ui.horizontal(|ui|{ui.label(title(METRICS[m]));ui.label(num(value(m,s.metric(m))).size(24.));});
 if m==6&&s.charge.is_none(){ui.label("No battery reading available.");return}
 if let Some(t)=chart(ui,&self.series(m),m,210.,None){self.rewind(t)}
@@ -139,7 +148,7 @@ rule(ui);self.summary(ui,s,m);if m==4{ui.label(hint("Interface totals can includ
 11=>self.startup(ui),13=>self.services(ui),
 12=>{ui.label(title(&s.machine));rule(ui);kv(ui,"Logical processors",s.cores.len());kv(ui,"Windowed processes",s.rows.iter().filter(|p|p.window).count());kv(ui,"Uptime",duration(s.uptime));kv(ui,"CPU temperature","Unavailable");self.summary(ui,s,1);rule(ui);self.summary(ui,s,3);
 if ui.button("Export local system report").clicked(){let report=format!("{}\\n{} processes · {} threads\\nCPU {}   /   memory {} of {}   /   GPU {}",s.machine,s.rows.len(),s.threads,value(0,s.cpu),bytes(s.used),bytes(s.total),value(2,s.gpu));self.result(ui.ctx(),save("system.txt",report.as_bytes()))}},
-_=>self.settings(ui)}});
+_=>self.settings(ui)});
     }
     fn startup(&mut self, ui: &mut Ui) {
         ui.label(hint("Run keys are listed read-only. Personal startup shortcuts can be moved out of the Startup folder and restored."));
@@ -173,8 +182,31 @@ _=>self.settings(ui)}});
             });
         }
         if let Some((name, off)) = self.tools.pending.clone() {
-            let r=Modal::new("startup".into()).show(ui.ctx(),|ui|{ui.set_width(380.);ui.label(title(&name));ui.label(if off{"Move this personal shortcut out of Startup? Its app may no longer start at sign-in. Leave security software enabled."}else{"Restore this shortcut? Its target can run automatically at sign-in. Only restore shortcuts you trust."});ui.horizontal(|ui|{if ui.button("Cancel").clicked(){self.tools.pending=None}
-if primary(ui,"Confirm").clicked(){self.tools.pending=None;match move_entry(&name,off){Ok(())=>{self.tools.undo=Some((name,!off));self.tools.entries=None},Err(e)=>self.notify(ui.ctx(),e)}}});});
+            let ask = if off {
+                "Move this personal shortcut out of Startup? Its app may no longer start at sign-in. Leave security software enabled."
+            } else {
+                "Restore this shortcut? Its target can run automatically at sign-in. Only restore shortcuts you trust."
+            };
+            let r = Modal::new("startup".into()).show(ui.ctx(), |ui| {
+                ui.set_width(380.);
+                ui.label(title(&name));
+                ui.label(ask);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.tools.pending = None
+                    }
+                    if primary(ui, "Confirm").clicked() {
+                        self.tools.pending = None;
+                        match move_entry(&name, off) {
+                            Ok(()) => {
+                                self.tools.undo = Some((name, !off));
+                                self.tools.entries = None
+                            }
+                            Err(e) => self.notify(ui.ctx(), e),
+                        }
+                    }
+                });
+            });
             if r.should_close() {
                 self.tools.pending = None
             }
@@ -244,9 +276,39 @@ if primary(ui,"Confirm").clicked(){self.tools.pending=None;match move_entry(&nam
             if ui.button("Clear history and saved baseline…").clicked() {
                 self.tools.clear = true
             }
+            ui.checkbox(
+                &mut self.prefs.archive,
+                "Keep one system reading per minute for seven days · no names · 355 KiB",
+            );
             if self.tools.clear {
-                Modal::new("clear".into()).show(ui.ctx(),|ui|{ui.label("Delete the rolling history, local incident and baseline? Exports are kept.");ui.horizontal(|ui|{if ui.button("Cancel").clicked(){self.tools.clear=false}
-if primary(ui,"Delete").clicked(){self.tools.clear=false;self.worker.state.lock().unwrap().rec=Recorder::default();self.baseline=None;self.live();for name in ["baseline.json","incident.json"]{if let Err(e)=std::fs::remove_file(destination().join(name))&&e.kind()!=std::io::ErrorKind::NotFound{self.notify(ui.ctx(),e)}}}});});
+                let prompt =
+                    "Delete history, the local incident and the baseline? Exports are kept.";
+                Modal::new("clear".into()).show(ui.ctx(), |ui| {
+                    ui.label(prompt);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.tools.clear = false
+                        }
+                        if primary(ui, "Delete").clicked() {
+                            self.tools.clear = false;
+                            {
+                                let mut st = self.worker.state.lock().unwrap();
+                                st.rec = Recorder::default();
+                                st.minutes.clear();
+                            }
+                            self.frames.clear();
+                            self.baseline = None;
+                            self.live();
+                            for name in ["baseline.json", "incident.json", "minutes.bin"] {
+                                if let Err(e) = std::fs::remove_file(destination().join(name))
+                                    && e.kind() != std::io::ErrorKind::NotFound
+                                {
+                                    self.notify(ui.ctx(), e)
+                                }
+                            }
+                        }
+                    });
+                });
             }
         }
         if show("tray mini monitor alerts thresholds cpu") {
@@ -265,6 +327,19 @@ if primary(ui,"Delete").clicked(){self.tools.clear=false;self.worker.state.lock(
                 &mut self.prefs.alert,
                 "Alert on sustained CPU use   ·   60 s cooldown",
             );
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Memory budget");
+                ui.add(
+                    TextEdit::singleline(&mut self.prefs.budget_name)
+                        .hint_text("Executable name, blank to disable")
+                        .desired_width(225.),
+                );
+                ui.add(
+                    DragValue::new(&mut self.prefs.budget_mib)
+                        .range(1..=1048576)
+                        .suffix(" MiB"),
+                );
+            });
             if self.prefs.alert {
                 ui.add(Slider::new(&mut self.prefs.threshold, 20.0..=100.).text("% CPU"));
                 ui.add(Slider::new(&mut self.prefs.seconds, 1..=120).text("seconds"));
@@ -334,4 +409,23 @@ impl App {
             )
         }
     }
+}
+
+#[test]
+fn disposable_startup_undo() {
+    let dir = std::env::temp_dir().join(format!("velltick-test-{}-{}", std::process::id(), now()));
+    let a = dir.join("start");
+    let b = dir.join("off");
+    std::fs::create_dir_all(&a).unwrap();
+    let name = "workload.lnk";
+    std::fs::write(a.join(name), b"test fixture").unwrap();
+    relocate(name, a.clone(), b.clone()).unwrap();
+    assert!(!a.join(name).exists());
+    assert!(relocate("../workload.lnk", b.clone(), a.clone()).is_err());
+    relocate(name, b.clone(), a.clone()).unwrap();
+    assert_eq!(std::fs::read(a.join(name)).unwrap(), b"test fixture");
+    std::fs::remove_file(a.join(name)).unwrap();
+    std::fs::remove_dir(a).unwrap();
+    std::fs::remove_dir(b).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

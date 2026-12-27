@@ -98,6 +98,15 @@ impl App {
                 self.live();
                 self.go(pages[i]);
                 if i == 15 {
+                    let shared = self.worker.state.lock().unwrap();
+                    let status = format!(
+                        "tray={} incident_samples={} capture_done={}",
+                        shared.ready,
+                        shared.rec.last.as_ref().map_or(0, |c| c.samples.len()),
+                        shared.rec.capture.is_none()
+                    );
+                    drop(shared);
+                    let _ = save("audit.txt", status.as_bytes());
                     self.export(ctx)
                 }
                 if i == 2 || i == 4 {

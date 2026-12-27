@@ -93,6 +93,40 @@ impl App {
                 });
                 rule(ui)
             }
+            if self.prefs.archive {
+                ui.collapsing("Long-term history   /   one reading per minute", |ui| {
+                    ui.horizontal(|ui| {
+                        for (t, label) in [
+                            (3600, "1 hour"),
+                            (21600, "6 hours"),
+                            (86400, "24 hours"),
+                            (604800, "7 days"),
+                        ] {
+                            ui.selectable_value(&mut self.archive_range, t, label);
+                        }
+                    });
+                    let data = self
+                        .worker
+                        .state
+                        .lock()
+                        .unwrap()
+                        .minutes
+                        .iter()
+                        .filter(|p| p.at <= s.at && p.at >= s.at - self.archive_range * 1000)
+                        .map(|p| (p.at, p.values[m]))
+                        .collect::<Vec<_>>();
+                    if data.len() < 2 {
+                        ui.label(hint("Waiting for the next minute sample…"));
+                    } else {
+                        chart(ui, &data, m, 155., None);
+                        ui.label(hint(format!(
+                            "{} local samples · system metrics only",
+                            data.len()
+                        )));
+                    }
+                });
+                rule(ui);
+            }
             let mut jumps = vec![];
             let frames = self.frames.clone();
             let mut marks = spikes(&frames, 0, 80.);

@@ -553,8 +553,11 @@ impl App {
                         let info = knowledge(&p.name);
                         ui.label(info);
                         ui.label(hint(
-                            "Name match only. Publisher and signature are unverified.",
+                            "Name-based explanation. File identity is checked separately.",
                         ));
+                        if live && !self.audit.active() {
+                            self.metadata.show(ui, &p)
+                        }
                         if live && let Some(details) = native::details(k) {
                             ui.label(hint(details));
                         }

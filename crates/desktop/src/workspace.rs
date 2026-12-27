@@ -219,10 +219,12 @@ impl App {
             });
     }
     pub fn series(&self, metric: usize) -> Vec<(i64, Option<f32>)> {
-        let end = self.frames.last().map_or(0, |s| s.at);
+        let end = self.frames.last().map_or(0, |s| s.at) - self.pan * 1000;
         self.frames
             .iter()
-            .filter(|s| self.prefs.page == 4 || s.at >= end - self.prefs.range * 1000)
+            .filter(|s| {
+                self.prefs.page == 4 || (s.at <= end && s.at >= end - self.prefs.range * 1000)
+            })
             .map(|s| (s.at, s.metric(metric)))
             .collect()
     }
@@ -343,6 +345,32 @@ impl App {
                 }
             });
         });
+        if detailed {
+            let stored = self
+                .frames
+                .first()
+                .zip(self.frames.last())
+                .map_or(0, |(a, b)| (b.at - a.at) / 1000);
+            let max = (stored - self.prefs.range).max(0);
+            self.pan = self.pan.clamp(0, max);
+            if max > 0 {
+                ui.horizontal(|ui| {
+                    if ui.button("Earlier").clicked() {
+                        self.pan = (self.pan + self.prefs.range / 2).min(max)
+                    }
+                    if ui.button("Later").clicked() {
+                        self.pan = (self.pan - self.prefs.range / 2).max(0)
+                    }
+                    if ui.button("Latest").clicked() {
+                        self.pan = 0
+                    }
+                    ui.label(hint(format!(
+                        "Window ends {} s before latest sample",
+                        self.pan
+                    )));
+                });
+            }
+        }
         let data = self.series(m);
         if let Some(t) = chart(ui, &data, m, height, self.paused.as_ref().map(|f| f.at)) {
             if detailed { self.rewind(t) } else { self.go(2) }
