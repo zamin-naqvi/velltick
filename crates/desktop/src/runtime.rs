@@ -1,0 +1,190 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::Duration;
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub theme: usize,
+    pub page: usize,
+    pub collapsed: bool,
+    pub compact: bool,
+    pub reduced: bool,
+    pub interval: u64,
+    pub retention: i64,
+    pub range: i64,
+    pub metric: usize,
+    pub favorites: Vec<String>,
+    pub receipts: bool,
+    pub alert: bool,
+    pub threshold: f32,
+    pub seconds: i64,
+    pub mini: [bool; 7],
+    pub hotkey: u32,
+    pub columns: [bool; 7],
+    pub name_width: f32,
+    pub tray: bool,
+    pub persist: bool,
+    pub preset: usize,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: 1,
+            page: 0,
+            collapsed: false,
+            compact: false,
+            reduced: false,
+            interval: 1000,
+            retention: 300,
+            range: 60,
+            metric: 0,
+            favorites: vec![],
+            receipts: false,
+            alert: false,
+            threshold: 90.,
+            seconds: 15,
+            mini: [true, true, true, false, true, false, true],
+            hotkey: 66,
+            columns: [true, true, true, true, true, true, true],
+            name_width: 230.,
+            tray: false,
+            persist: false,
+            preset: 0,
+        }
+    }
+}
+impl Prefs {
+    pub fn load() -> Self {
+        std::fs::read(destination().join("settings.json"))
+            .ok()
+            .and_then(|x| serde_json::from_slice::<Self>(&x).ok())
+            .filter(Self::valid)
+            .unwrap_or_default()
+    }
+    pub fn valid(&self) -> bool {
+        self.page < PAGES.len()
+            && self.metric < 7
+            && self.theme < 3
+            && self.preset < 8
+            && (500..=5000).contains(&self.interval)
+            && (60..=1800).contains(&self.retention)
+            && (30..=1800).contains(&self.range)
+            && (65..=90).contains(&self.hotkey)
+            && (120.0..=500.0).contains(&self.name_width)
+            && self.mini.iter().any(|x| *x)
+            && self.favorites.len() < 1000
+    }
+    pub fn store(&self) -> std::io::Result<String> {
+        save("settings.json", &serde_json::to_vec_pretty(self)?)
+    }
+}
+#[derive(Default)]
+pub struct Shared {
+    pub rec: Recorder,
+    pub prefs: Prefs,
+    pub message: String,
+    pub command: Option<usize>,
+    pub mini: bool,
+    pub minimized: bool,
+    pub ready: bool,
+}
+pub struct Worker {
+    pub state: Arc<Mutex<Shared>>,
+    quit: Arc<AtomicBool>,
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.quit.store(true, Ordering::Relaxed)
+    }
+}
+pub fn read_file<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+    let p = destination().join(name);
+    if p.metadata().ok()?.len() > 96 * 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+}
+impl Worker {
+    pub fn launch(ctx: Context, p: Prefs) -> Self {
+        let state = Arc::new(Mutex::new(Shared {
+            prefs: p.clone(),
+            ..Default::default()
+        }));
+        let quit = Arc::new(AtomicBool::new(false));
+        let worker = Self {
+            state: state.clone(),
+            quit: quit.clone(),
+        };
+        crate::shell::start(ctx.clone(), state.clone(), quit.clone());
+        std::thread::spawn(move || {
+            if p.persist
+                && let Some(inc) = read_file("incident.json")
+            {
+                state.lock().unwrap().rec.last = Some(inc)
+            }
+            let mut source = Sampler::start();
+            let mut high = None;
+            let mut cooldown = 0;
+            loop {
+                let start = std::time::Instant::now();
+                if quit.load(Ordering::Relaxed) {
+                    break;
+                }
+                let sample = Arc::new(source.sample());
+                let (interval, persist) = {
+                    let mut shared = state.lock().unwrap();
+                    let prefs = shared.prefs.clone();
+                    let done = shared
+                        .rec
+                        .push(sample.clone(), prefs.retention, prefs.receipts);
+                    if done {
+                        shared.message = "Black Box complete   ·   Open History to inspect".into()
+                    }
+                    if prefs.alert && sample.cpu.is_some_and(|c| c >= prefs.threshold) {
+                        let t = high.get_or_insert(sample.at);
+                        if sample.at - *t >= prefs.seconds * 1000 && sample.at > cooldown {
+                            cooldown = sample.at + 60000;
+                            shared.message = format!(
+                                "CPU above {:.0}% for {} s",
+                                prefs.threshold, prefs.seconds
+                            );
+                            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+                                egui::UserAttentionType::Informational,
+                            ));
+                        }
+                    } else {
+                        high = None
+                    }
+                    let delay = if shared.minimized && shared.rec.capture.is_none() && !shared.mini
+                    {
+                        prefs.interval.max(2000)
+                    } else {
+                        prefs.interval
+                    };
+                    (
+                        delay,
+                        if done && prefs.persist {
+                            shared.rec.last.clone()
+                        } else {
+                            None
+                        },
+                    )
+                };
+                ctx.request_repaint();
+                if let Some(inc) = persist
+                    && let Err(e) = serde_json::to_vec(&inc)
+                        .map_err(std::io::Error::other)
+                        .and_then(|data| save("incident.json", &data))
+                {
+                    state.lock().unwrap().message = e.to_string()
+                }
+                std::thread::sleep(Duration::from_millis(interval).saturating_sub(start.elapsed()))
+            }
+        });
+        worker
+    }
+}

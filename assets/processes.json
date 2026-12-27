@@ -1,0 +1,19 @@
+{
+  "explorer.exe": "Windows Explorer manages folders, desktop icons and the taskbar. Closing it can hide your desktop.",
+  "svchost.exe": "Windows service host runs one or more services. Interrupting it can disconnect networking or stop essential work.",
+  "dwm.exe": "Desktop Window Manager combines visible windows into frames. Display changes and video can raise GPU usage.",
+  "msmpeng.exe": "Microsoft Defender scans files and downloads. A large build can increase scanning activity. Keep protection enabled.",
+  "system": "The Windows kernel accounts for drivers, device activity and other operating system work.",
+  "chrome.exe": "Google Chrome isolates tabs, extensions and rendering work in separate processes. Closing one may lose tab state.",
+  "msedge.exe": "Microsoft Edge splits tabs and extensions across processes. Media and web apps can use CPU in the background.",
+  "firefox.exe": "Firefox isolates web content. Video and complex pages can keep a content process busy.",
+  "code.exe": "Visual Studio Code runs editors, extensions and helpers. Large workspaces can keep indexing active.",
+  "rustc.exe": "The Rust compiler builds source code and dependencies. Ending it interrupts the current build.",
+  "cargo.exe": "Cargo orchestrates Rust builds and tests. Interrupting it may leave child tools running.",
+  "node.exe": "Node.js runs JavaScript outside the browser. A development server or build watcher can stay active.",
+  "java.exe": "A Java virtual machine can host Gradle, web services or desktop software. Unsaved work may be lost if interrupted.",
+  "studio64.exe": "Android Studio indexes project files and coordinates builds. Ending it can discard unsaved edits.",
+  "steam.exe": "Steam manages game sessions and downloads. Closing it can interrupt synchronization.",
+  "discord.exe": "Discord handles chats, voice and screen sharing. Encoding streams can increase CPU usage.",
+  "velltick.exe": "Velltick samples local Windows performance counters. Closing it stops recording and clears volatile history."
+}
