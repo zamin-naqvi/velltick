@@ -23,6 +23,38 @@ const pct=v=>v==null?'—':v.toFixed(1)+'%';
 function size(v){if(v==null)return '—';let i=0;while(v>=1024&&i<4){i++;v/=1024}return v.toFixed(1)+' '+['B','KB','MB','GB','TB'][i]}
 const appName=id=>samples===demo?names[id]:'Process '+id;
 const clock=t=>(t>0?'+':'')+(t/1000).toFixed(1)+' s';
+// Match the native renderer. Limit the tangent so both Bézier controls
+// stay inside the interval between successive measurements.
+function tangent(left, right) {
+  if (left * right <= 0) return 0;
+  const limit = 1.1 * Math.min(Math.abs(left), Math.abs(right));
+  return Math.max(-limit, Math.min(limit, 2 * left * right / (left + right)));
+}
+function trace(c, values, x, y) {
+  const connected = i => i > 0 && i < values.length &&
+    Number.isFinite(values[i - 1]) && Number.isFinite(values[i]) &&
+    samples[i].t > samples[i - 1].t && samples[i].t - samples[i - 1].t <= 6500;
+  const slope = i => (y(i) - y(i - 1)) / (x(i) - x(i - 1));
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  for (let i = 0; i < values.length; i++) {
+    if (!Number.isFinite(values[i])) continue;
+    if (!connected(i)) {
+      c.moveTo(x(i), y(i));
+      if (!connected(i + 1)) c.lineTo(x(i), y(i));
+      continue;
+    }
+    const gradient = slope(i);
+    const start = connected(i - 1) ? tangent(slope(i - 1), gradient) : gradient;
+    const end = connected(i + 1) ? tangent(gradient, slope(i + 1)) : gradient;
+    const handle = 0.45 * (x(i) - x(i - 1));
+    c.bezierCurveTo(
+      x(i - 1) + handle, y(i - 1) + handle * start,
+      x(i) - handle, y(i) - handle * end,
+      x(i), y(i)
+    );
+  }
+}
 function draw(canvas,values,percent){
  const w=canvas.clientWidth,h=canvas.clientHeight;if(!w)return;
  const d=devicePixelRatio||1;canvas.width=w*d;canvas.height=h*d;
@@ -31,8 +63,7 @@ function draw(canvas,values,percent){
  const x=i=>(samples[i].t-samples[0].t)/Math.max(1,samples.at(-1).t-samples[0].t)*w;
  const max=percent?100:Math.max(1,...values.filter(Number.isFinite));
  c.strokeStyle=style.getPropertyValue('--ink');c.lineWidth=1.7;c.beginPath();
- values.forEach((v,i)=>{if(v===null)return;const y=h-3-v/max*(h-6);
- if(!i||values[i-1]==null||samples[i].t-samples[i-1].t>6500)c.moveTo(x(i),y);else c.lineTo(x(i),y)});
+ trace(c, values, x, i => h - 3 - values[i] / max * (h - 6));
  c.stroke();c.lineWidth=1;c.strokeStyle=style.getPropertyValue('--sub');c.beginPath();c.moveTo(x(index),0);c.lineTo(x(index),h);c.stroke()
 }
 function graphs(){draw($('#graph canvas'),samples.map(s=>s[keys[metric]]),metric<4);

@@ -1,93 +1,125 @@
-<img src="assets/mark.svg" width="60" alt="Velltick logo">
+<p align="center">
+  <img src="assets/mark.svg" width="72" height="72" alt="">
+</p>
 
-# Velltick
+<h1 align="center">Velltick</h1>
 
-**Rewind the slowdown.** A native Rust performance recorder for Windows.
+<p align="center">
+  A native Windows performance monitor with a rewindable process timeline.
+</p>
 
-When your laptop recovers before you can open Task Manager, press **Ctrl + Shift + B**. Velltick keeps up to the preceding 60 seconds and records another 15. In History, select the incident and click a CPU peak to inspect the busiest sampled process, even after it exits.
+<p align="center">
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#incident-recording">Incident recording</a> ·
+  <a href="#workload-profiling">CLI</a> ·
+  <a href="docs/BENCHMARKS.md">Benchmarks</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-![CPU utilization and logical processors in the native Windows build](docs/performance.png)
+![Velltick showing CPU utilization, individual logical processors and live system metrics](docs/performance.png)
 
-**0.1.0 preview** · Windows x64 · MIT · [Verification and open work](docs/STATUS.md) · [Measurements](docs/BENCHMARKS.md)
+Velltick keeps a rolling record of CPU, memory, GPU, disk and network activity. When a slowdown passes before you can inspect it, press **Ctrl + Shift + B** to save up to **60 seconds before** the shortcut and **15 seconds after**. You can inspect processes that have already exited, compare snapshots and share a redacted replay.
 
-The local build includes a 15-second capture at `dist/Velltick-demo.mp4`. The recording stays on the build machine. [Reproduce it locally](#record-a-demo). For a hands-on example, open [playground/index.html](playground/index.html) from a downloaded checkout. The example data is labeled. The browser cannot inspect Windows processes.
+The desktop app and command-line profiler are written in Rust. Monitoring runs locally under a standard Windows account.
 
-## Install or build
+## Getting started
 
-For a local package, run the unsigned per-user installer in `dist`, or extract the portable ZIP and open `Velltick/velltick.exe`. No system Task Manager replacement, service, administrator account or driver is required. There is no published package-manager installation command.
-
-For source builds, use Windows, stable Rust and a functioning Windows linker. The tested GNU toolchain needs MinGW-w64 with windres. The desktop renderer uses OpenGL. From the repository root run
+Build on Windows x64 with [stable Rust](https://rustup.rs/), Git and a Windows linker. The GNU toolchain requires MinGW-w64 with `windres`. The desktop renderer requires an OpenGL-capable graphics driver.
 
 ```powershell
-cargo build --locked --release
+git clone https://github.com/zamin-naqvi/velltick.git
+cd velltick
+cargo build --release --locked --workspace
 .\target\release\velltick.exe
 ```
 
-Run `./scripts/package.ps1` with Inno Setup 6 installed for the installer, portable ZIP and SHA-256 file. Run `./scripts/manifests.ps1 -ReleaseBase <HTTPS-release-directory>` only once a distribution location exists. These templates are unsubmitted. Check each local download against a trusted copy of its checksum.
+The build produces two executables in `target\release`.
 
-## Investigate
+| Executable | Purpose |
+| --- | --- |
+| `velltick.exe` | Desktop monitor, incident recorder and process inspector |
+| `pulse.exe` | Command-line workload profiler and report generator |
 
-1. **Start with the graph.** Switch metrics, expand the graph and select a time. Earlier and Later move the detailed chart when enough data has accumulated. Return to live to resume the view.
-2. **Find a process.** Filter by executable name or PID, Shift-click headers to sort by multiple columns, Ctrl-click rows to compare and right-click to pin or copy. Tools that can modify a running app are disabled for historical samples.
-3. **Capture the evidence.** Open History after capture completes. Compare the readings before, around and after the trigger. A CPU peak links to an observed contributor. Correlation cannot prove what caused a slowdown.
-4. **Compare two moments.** Save a local baseline under What changed. Come back after a workload or rewind to another sample. Added and removed executable names, counts, RAM deltas and CPU percentage points are grouped by name.
-5. **Share selectively.** Export a redacted replay and open it in the offline viewer. Names become numbered processes and timestamps become relative. Review the recording before sending it.
+To explore a sample recording without compiling Rust, open [`playground/index.html`](playground/index.html) from the checkout in a browser. The viewer works offline and reads only the example data or a file you select.
 
-![Process inspector in the real app, filtered to Velltick](docs/inspector.png)
+## Incident recording
 
-## Developer workloads
+1. **Capture.** While Velltick is running, press `Ctrl + Shift + B` or select **Capture incident**. Recording continues for 15 seconds.
+2. **Rewind.** Open **History**, select the incident and drag the timeline to a sample. Select a CPU peak to inspect the busiest process observed at that instant.
+3. **Investigate.** Check the process history, foreground changes and start or exit events around the peak. Use **Return to live** to resume the current view.
 
-The companion CLI measures a launched Windows job and its descendants. Run the same workload twice under comparable conditions. In PowerShell use
+The graph passes through the measured samples. Hover values, exports and diagnostics use the original readings. Gaps indicate missing measurements. A process that starts and exits between polls can go unobserved.
+
+## Process inspection
+
+![Velltick process table filtered by executable name, with CPU and memory history in the inspector](docs/inspector.png)
+
+| Task | How to use Velltick |
+| --- | --- |
+| Find a process | Search by executable name or PID, or switch to the parent–child tree. |
+| Compare processes | Ctrl-click rows to compare resource use. Shift-click column headers to add sort keys. |
+| Investigate a file | Inspect its location, version metadata and offline Windows signature result. |
+| Track a regression | Save a baseline in **What changed** and compare process counts, memory and CPU usage at a later sample. |
+| Monitor a workload | Pin a process, configure a memory budget or keep selected metrics visible in the always-on-top mini monitor. |
+
+Process actions check both the PID and the Windows creation time. Historical samples are read-only. Ending an eligible process requires confirmation.
+
+## Workload profiling
+
+`pulse run` starts a command in a Windows Job Object and accounts for its descendants, including short-lived child processes. Reports include elapsed time, CPU time, peak committed memory, I/O transfer counts and process count.
 
 ```powershell
-.\target\release\pulse.exe run --out baseline.json -- cargo build
-.\target\release\pulse.exe run --out current.json --max-ms 60000 --max-mib 4096 -- cargo build
-.\target\release\pulse.exe compare baseline.json current.json > comparison.md
-.\target\release\pulse.exe report --input current.json --format markdown
+$pulse = ".\target\release\pulse.exe"
+
+& $pulse run --out baseline.json -- cargo build
+# Repeat after the change, with the same build profile and cache state.
+& $pulse run --out current.json -- cargo build
+& $pulse compare baseline.json current.json > comparison.md
 ```
 
-Each report contains elapsed time, accumulated CPU time, peak committed bytes, process count, I/O transfer totals and a rough estimate of other CPU work. I/O is broader than disk traffic. Use `--max-cpu-ms` for a CPU budget. A workload failure returns 1 and a budget failure returns 2. Jobs wait for all descendants, so use terminating commands. Warm caches affect repeat builds. A command fingerprint warns about differing commands or directories without saving raw argument lists. It is not a secret-protection mechanism.
+For CI, set one or more limits before the command separator.
 
-## Keyboard
+```powershell
+& $pulse run --max-ms 60000 --max-cpu-ms 240000 --max-mib 4096 -- cargo build
+```
+
+A successful run returns `0`. A failed command returns `1`, and a successful command that exceeds a budget returns `2`. Use workloads that terminate on their own. The profiler waits for all descendants to exit.
+
+## Keyboard shortcuts
 
 | Shortcut | Action |
-|---|---|
-| Ctrl + Shift + B | Global incident capture while running, configurable in Settings |
-| Ctrl + K | Search commands, then arrows and Enter |
-| Ctrl + F | Find process |
-| Ctrl + P | Pause or resume the view |
-| Ctrl + M | Toggle always-on-top mini monitor |
-| Ctrl + B | Collapse or expand navigation |
-| Escape | Dismiss a dialog, inspector or filter |
+| --- | --- |
+| `Ctrl + Shift + B` | Capture an incident globally while Velltick is running |
+| `Ctrl + K` | Open the command palette |
+| `Ctrl + F` | Find a process |
+| `Ctrl + P` | Pause or resume the view while sampling continues |
+| `Ctrl + M` | Toggle the mini monitor |
+| `Ctrl + B` | Collapse or expand the sidebar |
+| `Esc` | Dismiss the active dialog, inspector or filter |
 
-## Architecture
+## Data and privacy
 
-- `crates/engine` samples sysinfo and native Windows counters on a worker thread. Timestamped samples, bounded history, deterministic findings, deltas and redaction live here.
-- `crates/desktop` owns egui rendering, virtual rows, palette, tray, native file information, local settings and Windows integration.
-- `crates/pulse` assigns a suspended workload to a Windows Job Object before it starts, then queries job accounting.
-- `playground` is independent HTML, CSS and JavaScript. It reads replay files locally with no build step.
+The rolling process history stays in memory. Optional long-term history keeps one system reading per minute for up to seven days, without process names. Settings, saved baselines and local incident files use `%LOCALAPPDATA%\Velltick` by default.
 
-Windows Task Manager is built into Windows. Process Explorer supports lower-level handle and DLL searches. Velltick concentrates on before-and-after inspection, exited processes and redacted replay. See [reference notes](docs/REFERENCES.md) for the original sources and framework choice.
+Saved incidents and baselines can contain executable names and process IDs. **Export redacted replay** replaces process identities with numbered labels and converts timestamps to relative offsets. Review exports before sharing them. See [Security and privacy](SECURITY.md) for details.
 
-## Privacy and limitations
+## Development
 
-No accounts, telemetry, uploads or cloud services. Rolling samples live in memory. Saved baselines and optional incident persistence contain names and PIDs. The optional fixed-size archive stores seven days of minute-resolution system readings without names. Local data goes in `%LOCALAPPDATA%\Velltick` by default. Use Settings to clear history. Delete exported files separately. See [security notes](SECURITY.md).
-
-**Why are some values unavailable?** GPU and disk counters depend on driver and Windows support. The first sample lacks some rate measurements. Process CPU is normalized by logical processor count. Per-process I/O can include non-disk transfers.
-
-**Can a process disappear between samples?** Yes. This is polling. Events shorter than the interval may be missed. History begins when Velltick starts.
-
-**Is it lightweight?** One warm run measured 0.31% CPU and a 136.8 MiB working set. The working set exceeded the project target. [Method and caveats](docs/BENCHMARKS.md).
-
-## Record a demo
-
-With FFmpeg and Python installed, use a new local capture folder. The demo mode hides the names of other applications and drives the actual native views. The final edit holds the selected historical frame, overlays the real compact view, then adds the logo. Review all output before sharing.
+| Component | Responsibility |
+| --- | --- |
+| [`crates/engine`](crates/engine) | Windows counters, background sampling, bounded history, diagnostics and replay redaction |
+| [`crates/desktop`](crates/desktop) | Native egui interface, chart rendering, process table, tray and keyboard integration |
+| [`crates/pulse`](crates/pulse) | Job Object accounting, budget checks and Markdown reports |
+| [`playground`](playground) | Standalone replay viewer built with HTML, CSS and JavaScript |
 
 ```powershell
-$env:VELLTICK_HOME = Join-Path $PWD 'target/check-demo'
-Start-Process -FilePath '.\target\release\velltick.exe' -ArgumentList '--demo' -Wait
-New-Item -ItemType Directory -Force dist
-python scripts/demo.py target/check-demo --hold-history
+cargo fmt --all -- --check
+cargo clippy --locked --release --workspace --all-targets -- -D warnings
+cargo test --locked --release --workspace
 ```
 
-[Contribute](CONTRIBUTING.md) · [Roadmap](docs/STATUS.md) · [Change log](CHANGELOG.md) · [MIT license](LICENSE)
+See the [contribution guide](CONTRIBUTING.md), [benchmark methodology](docs/BENCHMARKS.md) and [changelog](CHANGELOG.md).
+
+## License
+
+Velltick is distributed under the [MIT License](LICENSE).

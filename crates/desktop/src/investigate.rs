@@ -118,7 +118,7 @@ impl App {
                     if data.len() < 2 {
                         ui.label(hint("Waiting for the next minute sample…"));
                     } else {
-                        chart(ui, &data, m, 155., None);
+                        chart_with_gap(ui, &data, m, 155., None, ARCHIVE_GAP_MS);
                         ui.label(hint(format!(
                             "{} local samples · system metrics only",
                             data.len()

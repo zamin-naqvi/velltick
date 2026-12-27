@@ -8,7 +8,7 @@
 - [x] Rolling retention, gaps, duration, PID reuse, comparison, numeric archive serialization, redaction, receipts and sustained pressure tests.
 - [x] Offline viewer opened a 41-sample Rust export in Edge. Search, inspector, chart selection, theme and invalid data rejection exercised.
 - [x] CLI child accounting on Windows, Markdown comparison, budget failure exit code 2. Disposable shortcut relocation and restore test without touching real startup items.
-- [x] Format check, strict release Clippy and 19 release tests. Matching hashes for clean per-user install, uninstall and portable packaging.
+- [x] Format check, strict release Clippy and 21 release tests. Matching hashes for clean per-user install, uninstall and portable packaging.
 - [x] Window render buffers at 1280 × 720, 1366 × 768, 1920 × 1080, 2560 × 1440 and 3840 × 2160. Last two used 150% and 200% application scaling. These do not represent separate physical monitors.
 - [x] Real local 15-second product capture with other application names concealed. Reviewed product stills included. The recording stays outside Git.
 
@@ -28,4 +28,4 @@
 - [ ] Long-term per-process storage, exclusions, multi-period comparisons, startup inventory differences, daily receipts, causal diagnostics and installation tracking. Baselines compare executable groups at two points.
 - [ ] Extended startup management. Run key entries remain read-only. Only eligible personal Startup folder shortcuts support moving and undo. No security service or machine-wide configuration changes.
 - [ ] More alert types, theme editing, declarative community dashboard schema, localization, additional shared transitions and full accessibility validation.
-- [ ] Code signing, hosted demo, package-manager validation and submission, release publishing and external launch. The source repository is private. No release or post has been published.
+- [ ] Code signing, hosted demo, package-manager validation and submission, release publishing and external launch.
