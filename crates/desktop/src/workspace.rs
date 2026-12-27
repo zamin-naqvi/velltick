@@ -40,12 +40,12 @@ impl App {
                     }
                 });
                 ui.add_space(9.);
-                let h = ((ui.available_height() - 115.) / 14.).clamp(29., 36.);
+                let h = ((ui.available_height() - 115.) / 15.).clamp(29., 36.);
                 ui.spacing_mut().item_spacing.y = 2.;
                 ScrollArea::vertical().id_salt("nav").show(ui, |ui| {
                     let mut target = None;
                     for (i, (name, glyph)) in PAGES.iter().enumerate() {
-                        if [4, 8, 13].contains(&i) {
+                        if [4, 8, 14].contains(&i) {
                             ui.add_space(7.);
                             rule(ui);
                             ui.add_space(6.)
@@ -274,7 +274,7 @@ impl App {
                     dim(ui),
                 );
                 let v = value(j, s.metric(j));
-                let small = v.len() > 8;
+                let small = v.len() > 8 || j == 4 || j == 5;
                 ui.painter().text(
                     r.left_bottom() + vec2(4., -12.),
                     Align2::LEFT_BOTTOM,
@@ -291,7 +291,7 @@ impl App {
                 if r.width() > 112. {
                     spark(
                         ui,
-                        Rect::from_min_size(r.right_top() + vec2(-57., 5.), vec2(49., 17.)),
+                        Rect::from_min_size(r.right_top() + vec2(-50., 6.), vec2(44., 12.)),
                         &data,
                         max,
                         dim(ui),
@@ -575,44 +575,47 @@ impl App {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     self.mini = false
                 }
-                CentralPanel::default().show(ctx, |ui| {
-                    ScrollArea::vertical().show(ui, |ui| {
-                        for (i, name) in METRICS.iter().enumerate() {
-                            if self.prefs.mini[i] {
-                                ui.horizontal(|ui| {
-                                    ui.add_sized([67., 22.], Label::new(*name));
-                                    let (r, _) = ui.allocate_exact_size(
-                                        vec2((ui.available_width() - 115.).max(36.), 23.),
-                                        Sense::hover(),
-                                    );
-                                    let data = self
-                                        .worker
-                                        .state
-                                        .lock()
-                                        .unwrap()
-                                        .rec
-                                        .ring
-                                        .iter()
-                                        .rev()
-                                        .take(60)
-                                        .map(|f| (f.at, f.metric(i)))
-                                        .collect::<Vec<_>>();
-                                    let max = if i == 4 || i == 5 {
-                                        data.iter().filter_map(|d| d.1).fold(1., f32::max)
-                                    } else {
-                                        100.
-                                    };
-                                    let data = data.into_iter().rev().collect::<Vec<_>>();
-                                    spark(ui, r, &data, max, fg(ui));
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(num(value(i, s.metric(i))));
-                                    });
-                                });
-                            }
-                        }
-                    });
-                });
+                self.mini_panel(ctx, &s);
             },
         );
+    }
+    pub fn mini_panel(&self, ctx: &Context, s: &Sample) {
+        CentralPanel::default().show(ctx, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                for (i, name) in METRICS.iter().enumerate() {
+                    if self.prefs.mini[i] {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([67., 22.], Label::new(*name));
+                            let (r, _) = ui.allocate_exact_size(
+                                vec2((ui.available_width() - 115.).max(36.), 23.),
+                                Sense::hover(),
+                            );
+                            let data = self
+                                .worker
+                                .state
+                                .lock()
+                                .unwrap()
+                                .rec
+                                .ring
+                                .iter()
+                                .rev()
+                                .take(60)
+                                .map(|f| (f.at, f.metric(i)))
+                                .collect::<Vec<_>>();
+                            let max = if i == 4 || i == 5 {
+                                data.iter().filter_map(|d| d.1).fold(1., f32::max)
+                            } else {
+                                100.
+                            };
+                            let data = data.into_iter().rev().collect::<Vec<_>>();
+                            spark(ui, r, &data, max, fg(ui));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(num(value(i, s.metric(i))));
+                            });
+                        });
+                    }
+                }
+            });
+        });
     }
 }

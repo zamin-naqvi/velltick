@@ -12,7 +12,7 @@ use eframe::egui::{self, *};
 use runtime::*;
 use std::{collections::HashSet, sync::Arc};
 use velltick_engine::{Frame as Tick, *};
-const PAGES: [(&str, char); 14] = [
+const PAGES: [(&str, char); 15] = [
     ("Overview", '\u{E80F}'),
     ("Processes", '\u{E8FD}'),
     ("Performance", '\u{E9D9}'),
@@ -26,6 +26,7 @@ const PAGES: [(&str, char); 14] = [
     ("Battery", '\u{E850}'),
     ("Startup", '\u{E7E8}'),
     ("System", '\u{E770}'),
+    ("Services", '\u{e950}'),
     ("Settings", '\u{E713}'),
 ];
 struct App {
@@ -72,7 +73,7 @@ impl App {
         let audit = capture::Session::new();
         let prefs = if audit.active() {
             Prefs {
-                interval: 500,
+                interval: if audit.mode == "--bench" { 1000 } else { 500 },
                 ..Default::default()
             }
         } else {
@@ -164,13 +165,11 @@ impl App {
         if state.minimized && state.ready && self.prefs.tray {
             ctx.send_viewport_cmd(ViewportCommand::Visible(false))
         }
-        if self.incident
-            && let Some(c) = &state.rec.last
+        if self.paused.is_none()
+            && (self.frames.is_empty()
+                || self.frames.last().map(|s| s.at) != state.rec.ring.back().map(|s| s.at))
         {
-            self.frames = c.samples.clone();
-            self.mark = Some(c.trigger)
-        } else {
-            self.frames = state.rec.ring.iter().cloned().collect()
+            self.frames = state.rec.ring.iter().cloned().collect();
         }
         self.capturing = state.rec.capture.as_ref().map(|c| c.trigger);
         let message = std::mem::take(&mut state.message);
@@ -252,6 +251,11 @@ impl eframe::App for App {
             });
             return;
         };
+        if self.audit.mini_root {
+            self.mini_panel(ctx, &s);
+            self.audit_end(ctx);
+            return;
+        }
         self.sidebar(ctx);
         self.header(ctx, &s);
         if self.selected.is_some() {
@@ -293,7 +297,8 @@ impl eframe::App for App {
     }
 }
 fn main() -> eframe::Result {
-    let audit = std::env::args().any(|a| a == "--audit" || a == "--demo");
+    let audit = std::env::args()
+        .any(|a| matches!(a.as_str(), "--audit" | "--demo" | "--bench" | "--sizes"));
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_inner_size([1180., 750.])

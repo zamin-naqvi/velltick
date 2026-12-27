@@ -220,6 +220,7 @@ pub fn chart(
     };
     let span = (b.0 - a.0).max(1);
     let ticks = (r.width() / 135.).clamp(2., 8.) as i64;
+    let ticks = ticks.min((span / 1000).max(1));
     for i in 0..=ticks {
         let x = r.left() + r.width() * i as f32 / ticks as f32;
         paint.vline(x, r.y_range(), Stroke::new(0.65_f32, line(ui)));

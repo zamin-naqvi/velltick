@@ -3,7 +3,8 @@ use super::*;
 use eframe::icon_data::IconDataExt;
 #[derive(Default)]
 pub struct Session {
-    mode: String,
+    pub mode: String,
+    pub mini_root: bool,
     pub request: String,
     step: usize,
     start: Option<f64>,
@@ -13,7 +14,7 @@ impl Session {
     pub fn new() -> Self {
         Self {
             mode: std::env::args()
-                .find(|s| s == "--audit" || s == "--demo")
+                .find(|s| s == "--audit" || matches!(s.as_str(), "--demo" | "--sizes" | "--bench"))
                 .unwrap_or_default(),
             ..Default::default()
         }
@@ -49,8 +50,44 @@ impl App {
         }
         let t = ctx.input(|i| i.time);
         let elapsed = t - *self.audit.start.get_or_insert(t);
+        if self.audit.mode == "--bench" {
+            if elapsed >= 48. {
+                ctx.send_viewport_cmd(ViewportCommand::Close)
+            }
+            return;
+        }
+        if self.audit.mode == "--sizes" {
+            let sizes = [
+                (1280., 720., 1.),
+                (1366., 768., 1.),
+                (1920., 1080., 1.),
+                (2560., 1440., 1.5),
+                (3840., 2160., 2.),
+            ];
+            let i = (elapsed / 2.) as usize;
+            if i >= sizes.len() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                return;
+            }
+            if self.audit.step != i + 1 {
+                self.audit.step = i + 1;
+                let (_, _, f) = sizes[i];
+                ctx.set_pixels_per_point(f);
+
+                self.go(if i.is_multiple_of(2) { 0 } else { 1 });
+            }
+            if (0.25..0.55).contains(&(elapsed % 2.)) {
+                let (w, h, f) = sizes[i];
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w / f, h / f)));
+            }
+            if elapsed % 2. > 1.2 && self.audit.last <= i as f64 {
+                self.audit.last = i as f64 + 1.;
+                self.audit.request = format!("layout-{i}.png");
+            }
+            return;
+        }
         if self.audit.mode == "--audit" {
-            let pages = [0, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 3, 0];
+            let pages = [0, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 3, 0, 13];
             let i = (elapsed / 1.3) as usize;
             if i >= pages.len() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -60,6 +97,9 @@ impl App {
                 self.audit.step = i;
                 self.live();
                 self.go(pages[i]);
+                if i == 15 {
+                    self.export(ctx)
+                }
                 if i == 2 || i == 4 {
                     self.selected = self.frames.last().and_then(|s| {
                         s.rows
@@ -74,7 +114,7 @@ impl App {
                 if i == 4 {
                     self.baseline = self.frames.first().cloned()
                 }
-                if i == 8 {
+                if i == 1 {
                     self.trigger(ctx)
                 }
                 if i >= 13 {
@@ -86,11 +126,11 @@ impl App {
                 self.audit.request = format!("page-{i}.png");
             }
         } else {
-            if elapsed < 7. {
+            if elapsed < 12. {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
                 return;
             }
-            let t = elapsed - 7.;
+            let t = elapsed - 12.;
             if t >= 15.1 {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
                 return;
@@ -123,7 +163,12 @@ impl App {
                     4 => {
                         self.live();
                         self.go(0);
-                        self.mini = true
+                        self.audit.mini_root = true;
+                        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(230., 100.)));
+                        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(305., 176.)));
+                        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(
+                            WindowLevel::AlwaysOnTop,
+                        ));
                     }
                     _ => {}
                 }
@@ -136,6 +181,12 @@ impl App {
                         .map(|p| p.id)
                 })
             }
+            if self.audit.mini_root {
+                if t > 12.55 && self.audit.request.is_empty() {
+                    self.audit.request = format!("mini-{:05}.png", (t * 1000.) as u32);
+                }
+                return;
+            }
             if t >= self.audit.last && self.audit.request.is_empty() {
                 self.audit.last = t + 0.04;
                 self.audit.request = format!("demo-{:05}.png", (t * 1000.) as u32);
@@ -143,7 +194,7 @@ impl App {
         }
     }
     pub fn audit_end(&mut self, ctx: &Context) {
-        if self.audit.active() {
+        if self.audit.active() && self.audit.mode != "--bench" {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
             if !self.audit.request.is_empty() {
                 ctx.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()))

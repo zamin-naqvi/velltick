@@ -599,7 +599,7 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 if ui.button("Reveal file").clicked()
                                     && let Err(e) = std::process::Command::new("explorer.exe")
-                                        .arg(format!("/select,{}", &p.path))
+                                        .arg(format!("/select,{}", p.path))
                                         .spawn()
                                 {
                                     self.notify(ctx, e)
@@ -630,7 +630,7 @@ impl App {
         if let Some((p, a)) = self.confirm.clone() {
             let r = Modal::new("confirm".into()).show(ctx, |ui| {
                 ui.set_width(360.);
-                ui.label(title(format!("{a:?} · {} ({})", &p.name, p.id.0)));
+                ui.label(title(format!("{a:?} · {} ({})", p.name, p.id.0)));
                 ui.label(if matches!(a, native::Action::End) {
                     "Unsaved work will be lost. This cannot be undone."
                 } else {
@@ -666,4 +666,35 @@ fn knowledge(name: &str) -> &'static str {
         "No reviewed explanation. A filename alone cannot establish safety.",
         String::as_str,
     )
+}
+
+#[test]
+fn large_nested_tree() {
+    let rows = (1..=10000)
+        .map(|pid| Process {
+            id: (pid, 1),
+            parent: pid - 1,
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let v = flatten(rows.iter().collect(), &HashSet::new());
+    assert_eq!(v.len(), 10000);
+    assert_eq!(v.last().unwrap().1, 9999);
+    assert_eq!(
+        flatten(rows.iter().collect(), &HashSet::from([(1, 1)])).len(),
+        1
+    )
+}
+#[test]
+fn csv_escapes_formulas() {
+    let row = Process {
+        name: "=2+2.exe".into(),
+        ..Default::default()
+    };
+    assert!(csv(&[&row]).contains("'=2+2"))
+}
+#[test]
+fn curated_explanations() {
+    assert!(knowledge("EXPLORER.EXE").contains("desktop"));
+    assert!(knowledge("unrecognized").contains("cannot establish"))
 }

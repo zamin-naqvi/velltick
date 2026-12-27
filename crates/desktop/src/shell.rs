@@ -87,13 +87,15 @@ pub fn image(path: &str) -> Option<ColorImage> {
             DestroyIcon(info.hIcon);
             return None;
         }
-        let mut bmi = BITMAPINFO::default();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: 32,
-            biHeight: -32,
-            biPlanes: 1,
-            biBitCount: 32,
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 32,
+                biHeight: -32,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut pixels = null_mut();
@@ -106,10 +108,10 @@ pub fn image(path: &str) -> Option<ColorImage> {
                 if DrawIconEx(dc, 0, 0, info.hIcon, 32, 32, 0, null_mut(), DI_NORMAL) != 0 {
                     GdiFlush();
                     let buf = std::slice::from_raw_parts_mut(pixels as *mut u8, 4096);
-                    for px in buf.chunks_exact_mut(4) {
+                    for px in buf.as_chunks_mut::<4>().0 {
                         px.swap(0, 2);
                     }
-                    if buf.chunks_exact(4).any(|px| px[3] > 0) {
+                    if buf.as_chunks::<4>().0.iter().any(|px| px[3] > 0) {
                         result = Some(ColorImage::from_rgba_premultiplied([32, 32], buf));
                     }
                 }
@@ -141,7 +143,14 @@ pub fn start(ctx: Context, state: Arc<Mutex<Shared>>, quit: Arc<AtomicBool>) {
                 module,
                 null(),
             );
-            let icon = LoadImageW(module, 1usize as *const u16, IMAGE_ICON, 16, 16, LR_SHARED);
+            let icon = LoadImageW(
+                module,
+                std::ptr::without_provenance(1),
+                IMAGE_ICON,
+                16,
+                16,
+                LR_SHARED,
+            );
             let mut data = NOTIFYICONDATAW {
                 cbSize: size_of::<NOTIFYICONDATAW>() as u32,
                 hWnd: h,
@@ -210,7 +219,7 @@ pub fn start(ctx: Context, state: Arc<Mutex<Shared>>, quit: Arc<AtomicBool>) {
                                         (22, "Find process"),
                                         (21, "Mini monitor"),
                                         (23, "Capture incident"),
-                                        (14, "Settings"),
+                                        (15, "Settings"),
                                         (24, "Quit"),
                                     ] {
                                         AppendMenuW(menu, MF_STRING, id, wide(text).as_ptr());
@@ -264,4 +273,66 @@ pub fn start(ctx: Context, state: Arc<Mutex<Shared>>, quit: Arc<AtomicBool>) {
             }
         }
     });
+}
+
+pub fn services() -> Vec<(String, u32, bool)> {
+    use windows_sys::Win32::System::Services::*;
+    let mut rows = vec![];
+    // SAFETY: request enumeration only. Keep the aligned buffer alive while copying each name.
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ENUMERATE_SERVICE);
+        if scm.is_null() {
+            return rows;
+        }
+        let mut resume = 0;
+        let mut buf = vec![0u64; 32768];
+        loop {
+            let (mut bytes, mut count) = (0, 0);
+            let ok = EnumServicesStatusExW(
+                scm,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_STATE_ALL,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * 8) as u32,
+                &mut bytes,
+                &mut count,
+                &mut resume,
+                null(),
+            );
+            if ok == 0 && GetLastError() != ERROR_MORE_DATA {
+                break;
+            }
+            if count == 0
+                || count as usize > buf.len() * 8 / size_of::<ENUM_SERVICE_STATUS_PROCESSW>()
+            {
+                break;
+            }
+            for item in std::slice::from_raw_parts(
+                buf.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(),
+                count as usize,
+            ) {
+                if item.lpDisplayName.is_null() {
+                    continue;
+                }
+                let len = windows_sys::Win32::Globalization::lstrlenW(item.lpDisplayName);
+                let name = String::from_utf16_lossy(std::slice::from_raw_parts(
+                    item.lpDisplayName,
+                    len as usize,
+                ));
+                let status = item.ServiceStatusProcess;
+                rows.push((
+                    name,
+                    status.dwProcessId,
+                    status.dwCurrentState == SERVICE_RUNNING,
+                ));
+            }
+            if ok != 0 {
+                break;
+            }
+        }
+        CloseServiceHandle(scm);
+    }
+    rows.sort();
+    rows
 }

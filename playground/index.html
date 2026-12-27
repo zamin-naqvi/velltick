@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Velltick · Replay</title><link rel="stylesheet" href="style.css"><link rel="icon" href="../assets/mark.svg"></head>
+<body><main><header><img src="../assets/mark.svg" width="34" alt=""><h1>Velltick</h1><span>Replay</span><div class="grow"></div><button id="theme">Light</button><button id="example">Example</button><button id="open">Open recording</button><input type="file" hidden id="file" accept=".json"></header>
+<div id="source" role="status">Demonstration data · This page cannot see Windows processes. Recordings stay on this device.</div>
+<div id="metrics"></div><section id="graph"><div class="row"><h2 id="metric">CPU utilization</h2><div class="grow"></div><output id="stamp"></output><button id="zoom">Expand</button></div><canvas aria-label="Resource timeline. Use the slider to move through samples."></canvas><div class="row"><button id="play">Play</button><input id="scrub" type="range" min="0" value="0" aria-label="Selected sample"><button id="peak">CPU peak</button></div></section>
+<div id="bottom"><section><div class="row"><h2>Processes</h2><div class="grow"></div><input type="search" id="find" placeholder="Filter by name or number" aria-label="Filter processes"></div><table><thead><tr><th>Process</th><th>CPU ↓</th><th>Memory</th><th>GPU</th><th>I/O per s</th></tr></thead><tbody></tbody></table></section>
+<aside hidden><div class="row"><h2 id="name"></h2><div class="grow"></div><button id="close" aria-label="Close inspector">×</button></div><p id="details"></p><canvas id="spark" aria-label="Process CPU history"></canvas><p id="info"></p></aside></div>
+<footer>Velltick   /   Local replay viewer   ·   Relative time is measured from capture. A dash denotes an unavailable reading.</footer></main>
+<script src="viewer.js"></script></body></html>

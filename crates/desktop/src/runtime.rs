@@ -77,6 +77,9 @@ impl Prefs {
             && (120.0..=500.0).contains(&self.name_width)
             && self.mini.iter().any(|x| *x)
             && self.favorites.len() < 1000
+            && self.favorites.iter().all(|n| n.len() <= 512)
+            && (1..=120).contains(&self.seconds)
+            && (20.0..=100.).contains(&self.threshold)
     }
     pub fn store(&self) -> std::io::Result<String> {
         save("settings.json", &serde_json::to_vec_pretty(self)?)
@@ -134,7 +137,17 @@ impl Worker {
                 if quit.load(Ordering::Relaxed) {
                     break;
                 }
-                let sample = Arc::new(source.sample());
+                let mut data = source.sample();
+                // Demonstration captures keep live timings but conceal other software identities.
+                if std::env::args().any(|a| a == "--demo") {
+                    for p in &mut data.rows {
+                        if p.id.0 != std::process::id() {
+                            p.name = format!("Process {}", p.id.0).into();
+                            p.path = "".into();
+                        }
+                    }
+                }
+                let sample = Arc::new(data);
                 let (interval, persist) = {
                     let mut shared = state.lock().unwrap();
                     let prefs = shared.prefs.clone();
@@ -187,4 +200,14 @@ impl Worker {
         });
         worker
     }
+}
+
+#[test]
+fn settings_round_trip() {
+    let mut p = Prefs::default();
+    let text = serde_json::to_string(&p).unwrap();
+    let decoded: Prefs = serde_json::from_str(&text).unwrap();
+    assert!(decoded.valid());
+    p.metric = usize::MAX;
+    assert!(!p.valid());
 }

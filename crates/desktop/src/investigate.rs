@@ -115,11 +115,15 @@ impl App {
                 let label = top.map_or("No per-process reading".into(), |p| {
                     format!("{} at {}", p.name, value(0, p.cpu))
                 });
+                let span = if x.end == x.start {
+                    "one sample".to_string()
+                } else {
+                    format!("{:.1} s observed", (x.end - x.start) as f64 / 1000.)
+                };
                 let text = format!(
-                    "{}    CPU peak {}    /    {} s observed    /    Busiest · {}",
+                    "{}    CPU peak {}    /    {span}    /    Busiest · {}",
                     time(x.peak.at),
                     value(0, x.peak.cpu),
-                    (x.end - x.start) / 1000,
                     label
                 );
                 if ui.selectable_label(false, text).clicked() {

@@ -14,6 +14,7 @@ type Icons = Arc<std::sync::Mutex<HashMap<Arc<str>, Option<TextureHandle>>>>;
 #[derive(Default)]
 pub struct Tools {
     cache: Icons,
+    services: Option<Vec<(String, u32, bool)>>,
     entries: Option<Vec<(String, String)>>,
     pending: Option<(String, bool)>,
     undo: Option<(String, bool)>,
@@ -135,7 +136,7 @@ impl App {
 if m==6&&s.charge.is_none(){ui.label("No battery reading available.");return}
 if let Some(t)=chart(ui,&self.series(m),m,210.,None){self.rewind(t)}
 rule(ui);self.summary(ui,s,m);if m==4{ui.label(hint("Interface totals can include virtual adapters and VPN traffic."));}},
-11=>self.startup(ui),
+11=>self.startup(ui),13=>self.services(ui),
 12=>{ui.label(title(&s.machine));rule(ui);kv(ui,"Logical processors",s.cores.len());kv(ui,"Windowed processes",s.rows.iter().filter(|p|p.window).count());kv(ui,"Uptime",duration(s.uptime));kv(ui,"CPU temperature","Unavailable");self.summary(ui,s,1);rule(ui);self.summary(ui,s,3);
 if ui.button("Export local system report").clicked(){let report=format!("{}\\n{} processes · {} threads\\nCPU {}   /   memory {} of {}   /   GPU {}",s.machine,s.rows.len(),s.threads,value(0,s.cpu),bytes(s.used),bytes(s.total),value(2,s.gpu));self.result(ui.ctx(),save("system.txt",report.as_bytes()))}},
 _=>self.settings(ui)}});
@@ -244,7 +245,8 @@ if primary(ui,"Confirm").clicked(){self.tools.pending=None;match move_entry(&nam
                 self.tools.clear = true
             }
             if self.tools.clear {
-                Modal::new("clear".into()).show(ui.ctx(),|ui|{ui.label("Delete the rolling history, local incident and baseline? Exports are kept.");ui.horizontal(|ui|{if ui.button("Cancel").clicked(){self.tools.clear=false}if primary(ui,"Delete").clicked(){self.tools.clear=false;self.worker.state.lock().unwrap().rec=Recorder::default();self.baseline=None;self.live();for name in ["baseline.json","incident.json"]{if let Err(e)=std::fs::remove_file(destination().join(name))&&e.kind()!=std::io::ErrorKind::NotFound{self.notify(ui.ctx(),e)}}}});});
+                Modal::new("clear".into()).show(ui.ctx(),|ui|{ui.label("Delete the rolling history, local incident and baseline? Exports are kept.");ui.horizontal(|ui|{if ui.button("Cancel").clicked(){self.tools.clear=false}
+if primary(ui,"Delete").clicked(){self.tools.clear=false;self.worker.state.lock().unwrap().rec=Recorder::default();self.baseline=None;self.live();for name in ["baseline.json","incident.json"]{if let Err(e)=std::fs::remove_file(destination().join(name))&&e.kind()!=std::io::ErrorKind::NotFound{self.notify(ui.ctx(),e)}}}});});
             }
         }
         if show("tray mini monitor alerts thresholds cpu") {
@@ -293,12 +295,43 @@ if primary(ui,"Confirm").clicked(){self.tools.pending=None;match move_entry(&nam
                 }
                 if ui.button("Restore defaults").clicked() {
                     self.prefs = Prefs {
-                        page: 13,
+                        page: 14,
                         ..Default::default()
                     }
                 }
             });
             ui.label(hint("Velltick   /   0.1.0   ·   MIT   ·   Local only"));
+        }
+    }
+}
+
+impl App {
+    fn services(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.filter).hint_text("Filter services"));
+            if ui.button("Refresh").clicked() {
+                self.tools.services = None
+            }
+            ui.label(hint("Live inventory   /   read only"));
+        });
+        let rows = self.tools.services.get_or_insert_with(shell::services);
+        if rows.is_empty() {
+            ui.label("Service inventory unavailable.");
+        }
+        let q = self.filter.to_lowercase();
+        for (name, pid, running) in rows
+            .iter()
+            .filter(|(name, _, _)| name.to_lowercase().contains(&q))
+        {
+            kv(
+                ui,
+                name,
+                if *running {
+                    format!("Running    /    {pid}")
+                } else {
+                    "Inactive or pending".into()
+                },
+            )
         }
     }
 }
